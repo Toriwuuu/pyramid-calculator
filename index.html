@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>幣安滾倉計算器</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&family=Noto+Sans+TC:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #0d0f12; --bg2: #13161b; --bg3: #1a1e26;
+    --border: rgba(255,255,255,0.07); --border2: rgba(255,255,255,0.13);
+    --text: #e8eaf0; --text2: #7c8290; --text3: #4a4f5c;
+    --accent: #00d4aa; --accent2: #00a882;
+    --accent-dim: rgba(0,212,170,0.08); --accent-dim2: rgba(0,212,170,0.18);
+    --up: #00d4aa; --warn: #f59e42; --danger: #f05252; --info: #5b8def;
+    --mono: 'DM Mono', monospace; --sans: 'Noto Sans TC', sans-serif;
+  }
+  body { background:var(--bg); color:var(--text); font-family:var(--sans); font-size:14px; min-height:100vh; padding:2rem 1.5rem 4rem; }
+
+  header { margin-bottom:2rem; border-bottom:1px solid var(--border); padding-bottom:1.25rem;
+           display:flex; justify-content:space-between; align-items:flex-end; gap:1.25rem; flex-wrap:wrap; }
+  .head-left h1 { font-family:var(--mono); font-size:1.05rem; font-weight:400; color:var(--accent); letter-spacing:.04em; margin-bottom:4px; }
+  .head-left p { font-size:12px; color:var(--text2); font-family:var(--mono); }
+
+  /* ── 右上角模式切換 ── */
+  .switcher { display:inline-flex; background:var(--bg2); border:1px solid var(--border); border-radius:9px; padding:4px; gap:3px; }
+  .switcher button { display:inline-flex; align-items:center; gap:6px; background:transparent; border:none;
+    color:var(--text2); font-family:var(--mono); font-size:12px; padding:8px 13px; border-radius:6px;
+    cursor:pointer; transition:background .15s, color .15s; white-space:nowrap; }
+  .switcher button:hover { color:var(--text); background:rgba(255,255,255,.04); }
+  .switcher button.active { background:var(--accent-dim2); color:var(--accent); }
+  .switcher button.active.short { background:rgba(240,82,82,.16); color:var(--danger); }
+
+  .ic { flex:none; vertical-align:-.14em; }
+
+  .config-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:1.5rem; }
+  .config-field { background:var(--bg2); border:1px solid var(--border); border-radius:8px; padding:12px 14px; transition:border-color .15s; }
+  .config-field:focus-within { border-color:var(--accent2); }
+  .config-field label { display:block; font-size:11px; color:var(--text2); font-family:var(--mono); margin-bottom:6px; letter-spacing:.03em; }
+  .config-field input { width:100%; background:transparent; border:none; outline:none; color:var(--text); font-family:var(--mono); font-size:15px; font-weight:500; }
+  .config-field .hint { font-size:10px; color:var(--text3); font-family:var(--mono); margin-top:4px; }
+
+  input[type="number"] { -moz-appearance:textfield; }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+
+  .btn { display:inline-flex; align-items:center; gap:6px; background:var(--accent-dim2); border:1px solid var(--accent2); color:var(--accent); font-family:var(--mono); font-size:13px; padding:8px 18px; border-radius:6px; cursor:pointer; transition:background .15s,transform .1s; }
+  .btn:hover { background:rgba(0,212,170,.28); }
+  .btn:active { transform:scale(.98); }
+  .btn-save  { border-color:#5b8def; color:#5b8def; background:rgba(91,141,239,.12); }
+  .btn-save:hover  { background:rgba(91,141,239,.25); }
+  .btn-load  { border-color:var(--warn); color:var(--warn); background:rgba(245,158,66,.1); }
+  .btn-load:hover  { background:rgba(245,158,66,.22); }
+  .btn-clear { border-color:var(--text3); color:var(--text3); background:transparent; }
+  .btn-clear:hover { background:rgba(255,255,255,.05); }
+
+  .summary-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-bottom:1.75rem; }
+  .stat { background:var(--bg2); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
+  .stat-label { font-size:11px; color:var(--text2); font-family:var(--mono); margin-bottom:5px; }
+  .stat-value { font-family:var(--mono); font-size:17px; font-weight:500; color:var(--text); }
+  .stat-value.up { color:var(--up); }
+
+  .table-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:10px; }
+  table { border-collapse:collapse; font-family:var(--mono); font-size:12.5px; }
+
+  thead th {
+    background:var(--bg3); color:var(--text2); font-weight:400; font-size:11px;
+    letter-spacing:.04em; text-align:right; border-bottom:1px solid var(--border2);
+    white-space:nowrap; padding:10px 14px; cursor:grab; user-select:none;
+    transition:background .15s, opacity .15s;
+  }
+  thead th:first-child { text-align:left; }
+  thead th.editable-col { color:var(--accent); }
+  thead th .ic { opacity:.55; margin-left:3px; }
+
+  thead th.drag-over { background:rgba(0,212,170,.12); border-bottom:2px solid var(--accent); }
+  thead th.dragging  { opacity:.35; cursor:grabbing; }
+
+  tbody tr { transition:background .1s; }
+  tbody tr:hover { background:rgba(255,255,255,.02); }
+  tbody tr:not(:last-child) td { border-bottom:1px solid var(--border); }
+  tbody tr:first-child { background:rgba(0,212,170,.03); }
+  tbody td { padding:7px 14px; text-align:right; color:var(--text); vertical-align:middle; white-space:nowrap; }
+  tbody td:first-child { text-align:left; color:var(--text2); font-size:11px; }
+
+  td .cell-input {
+    width:100%; min-width:80px; background:var(--bg3); border:1px solid var(--accent2);
+    border-radius:5px; outline:none; color:var(--accent); font-family:var(--mono);
+    font-size:12.5px; text-align:right; padding:5px 8px; transition:border-color .15s,background .15s;
+  }
+  td .cell-input:focus { border-color:var(--accent); background:var(--accent-dim2); }
+  td .cell-input:hover:not(:focus) { background:var(--accent-dim); }
+
+  .col-label { color:var(--text2); }
+  .col-price { color:var(--text); font-weight:500; }
+  .col-pct   { color:var(--text2); }
+  .col-addmargin { color:var(--warn); }
+  .col-totalmargin { color:var(--text); }
+  .col-posval { color:var(--text2); }
+  .col-avgcost { color:var(--info); }
+  .col-qty { color:var(--text2); }
+  .col-gross { color:var(--text); }
+  .col-fee { color:var(--text3); }
+  .col-net.pos { color:var(--up); }
+  .col-net.neg { color:var(--danger); }
+  .col-roi.pos { color:var(--up); font-weight:500; }
+  .col-roi.neg { color:var(--danger); }
+  .col-totalpct { color:var(--text2); }
+  .col-liq { color:var(--danger); }
+  .col-liq-safe { color:var(--text3); }
+
+  .legend { font-size:11px; color:var(--text3); font-family:var(--mono); margin-bottom:12px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .legend-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--accent); }
+
+  /* ── Tooltip（跟滑鼠走，固定定位）── */
+  .th-wrap { display:inline-block; width:100%; }
+
+  #global-tooltip {
+    display:none;
+    position:fixed; z-index:9999;
+    background:#1e2430; border:1px solid var(--accent2);
+    border-radius:8px; padding:11px 14px;
+    width:230px; pointer-events:none;
+    box-shadow:0 8px 28px rgba(0,0,0,.6);
+  }
+  .tt-title { font-family:var(--mono); font-size:11px; font-weight:500; color:var(--accent); margin-bottom:6px; letter-spacing:.03em; }
+  .tt-body { font-family:var(--sans); font-size:12px; color:var(--text2); line-height:1.65; }
+  .tt-formula { margin-top:7px; padding:5px 8px; background:rgba(0,0,0,.35); border-radius:5px; font-family:var(--mono); font-size:11px; color:var(--accent2); line-height:1.6; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="head-left">
+    <h1 id="hTitle">BINANCE U-MARGIN PYRAMID CALCULATOR</h1>
+    <p id="hSub">幣安 U 本位合約 · 多單浮盈滾倉試算</p>
+  </div>
+  <div class="switcher" id="switcher"></div>
+</header>
+
+<div class="config-grid">
+  <div class="config-field">
+    <label>槓桿倍數</label>
+    <input type="text" inputmode="decimal" id="leverage" value="25" onchange="calc()">
+  </div>
+  <div class="config-field">
+    <label>手續費率 (%)</label>
+    <input type="text" inputmode="decimal" id="feeRate" value="0.05" onchange="calc()">
+    <div class="hint">Taker 0.05 / Maker 0.02</div>
+  </div>
+  <div class="config-field">
+    <label>加倉次數</label>
+    <input type="text" inputmode="numeric" id="numSteps" value="8" onchange="calc()">
+  </div>
+  <div class="config-field">
+    <label>維持保證金率 (%)</label>
+    <input type="text" inputmode="decimal" id="maintRate" value="0.5" onchange="calc()">
+    <div class="hint">幣安 25x ≈ 0.5%</div>
+  </div>
+</div>
+
+<p class="legend"><span class="legend-dot"></span> 綠色框格可編輯 &nbsp;·&nbsp; 拖曳表頭可交換欄位順序 &nbsp;·&nbsp; 滑鼠移到表頭查看說明</p>
+<div id="actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:1.5rem;align-items:center;"></div>
+
+<div class="summary-grid" id="summaryCards"></div>
+
+<div id="global-tooltip">
+  <div class="tt-title" id="tt-title"></div>
+  <div class="tt-body"  id="tt-body"></div>
+  <div class="tt-formula" id="tt-formula" style="display:none"></div>
+</div>
+
+<div class="table-wrap">
+  <table id="tbl">
+    <thead id="tblHead"><tr id="headerRow"></tr></thead>
+    <tbody id="tblBody"></tbody>
+  </table>
+</div>
+
+<script>
+// ── Google Material Symbols（Rounded）內嵌 SVG 圖示 ─────────────
+const ICONS = {
+  play:'M320-258v-450q0-14 9-22t21-8q4 0 8 1t8 3l354 226q7 5 10.5 11t3.5 14q0 8-3.5 14T720-458L366-232q-4 2-8 3t-8 1q-12 0-21-8t-9-22Zm60-225Zm0 171 269-171-269-171v342Z',
+  save:'m480-240-196 84q-30 13-57-4.76-27-17.75-27-50.24v-574q0-24 18-42t42-18h260q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5H260v574l220-93 220 93v-304q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v304q0 32.49-27 50.24Q706-143 676-156l-196-84Zm0-545H260h290-70Zm220 90h-60q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h60v-60q0-12.75 8.68-21.38 8.67-8.62 21.5-8.62 12.82 0 21.32 8.62 8.5 8.63 8.5 21.38v60h60q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5h-60v60q0 12.75-8.68 21.37-8.67 8.63-21.5 8.63-12.82 0-21.32-8.63-8.5-8.62-8.5-21.37v-60Z',
+  load:'M477-120q-142 0-243.5-95.5T121-451q-1-12 7.5-21t21.5-9q12 0 20.5 8.5T181-451q11 115 95 193t201 78q127 0 215-89t88-216q0-124-89-209.5T477-780q-68 0-127.5 31T246-667h75q13 0 21.5 8.5T351-637q0 13-8.5 21.5T321-607H172q-13 0-21.5-8.5T142-637v-148q0-13 8.5-21.5T172-815q13 0 21.5 8.5T202-785v76q52-61 123.5-96T477-840q75 0 141 28t115.5 76.5Q783-687 811.5-622T840-482q0 75-28.5 141t-78 115Q684-177 618-148.5T477-120Zm34-374 115 113q9 9 9 21.5t-9 21.5q-9 9-21 9t-21-9L460-460q-5-5-7-10.5t-2-11.5v-171q0-13 8.5-21.5T481-683q13 0 21.5 8.5T511-653v159Z',
+  clear:'M261-120q-24.75 0-42.37-17.63Q201-155.25 201-180v-570h-11q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h158q0-13 8.63-21.5 8.62-8.5 21.37-8.5h204q12.75 0 21.38 8.62Q612-822.75 612-810h158q12.75 0 21.38 8.68 8.62 8.67 8.62 21.5 0 12.82-8.62 21.32-8.63 8.5-21.38 8.5h-11v570q0 24.75-17.62 42.37Q723.75-120 699-120H261Zm438-630H261v570h438v-570ZM418.5-274.63q8.5-8.62 8.5-21.37v-339q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v339q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63 12.82 0 21.32-8.63Zm166 0q8.5-8.62 8.5-21.37v-339q0-12.75-8.68-21.38-8.67-8.62-21.5-8.62-12.82 0-21.32 8.62-8.5 8.63-8.5 21.38v339q0 12.75 8.68 21.37 8.67 8.63 21.5 8.63 12.82 0 21.32-8.63ZM261-750v570-570Z',
+  edit:'M180-180h44l472-471-44-44-472 471v44Zm-30 60q-13 0-21.5-8.5T120-150v-73q0-12 5-23.5t13-19.5l557-556q8-8 19-12.5t23-4.5q11 0 22 4.5t20 12.5l44 44q9 9 13 20t4 22q0 11-4.5 22.5T823-694L266-138q-8 8-19.5 13t-23.5 5h-73Zm629-617-41-41 41 41Zm-105 64-22-22 44 44-22-22Z',
+  up:'M102-252q-9-9-9-21.5t9-21.5l228-227q16.93-17 41.97-17Q397-539 414-522l125 125 241-241h-97q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h167q12.75 0 21.38 8.62Q880-680.75 880-668v167q0 12-8.27 21t-20.5 9Q839-471 830-480t-9-21v-93L580-354q-16.93 17-41.97 17Q513-337 496-354L371-478 145-252q-9 9-21.5 9t-21.5-9Z',
+  down:'M780-300 539-541 414-416q-16.93 17-41.97 17Q347-399 330-416L102-644q-9-9-9-21.5t9-21.5q9-9 21.5-9t21.5 9l226 227 125-125q16.93-17 41.97-17Q563-602 580-585l241 241v-94q0-12.33 9-20.66 9-8.34 21.23-8.34t20.5 8.34Q880-450.33 880-438v168q0 12.75-8.62 21.37Q862.75-240 850-240H683q-12.75 0-21.37-8.68-8.63-8.67-8.63-21.5 0-12.82 8.63-21.32 8.62-8.5 21.37-8.5h97Z',
+};
+function icon(name, size = 16) {
+  return `<svg class="ic" viewBox="0 -960 960 960" width="${size}" height="${size}" fill="currentColor" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+}
+
+// ── 三種模式定義 ──────────────────────────────────────────────
+// mkt: 保證金/盈虧計價單位；dir: long/short；inverse: 幣本位反向合約
+const MODES = {
+  ulong: {
+    id:'ulong', short:'U 本位 · 多', icon:'up',
+    title:'BINANCE U-MARGIN PYRAMID CALCULATOR', sub:'幣安 U 本位合約 · 多單浮盈滾倉試算',
+    mkt:'U', dir:'long', inverse:false, move:'漲幅%', cum:'累計漲幅',
+    defaults:{ leverage:'25', feeRate:'0.05', numSteps:'8', maintRate:'0.5',
+      initPrice:'0.0909', initMargin:'123.6',
+      stepPcts:[4,5,5,7,10,20,35,50], ratios:[0.66,0.60,0.56,0.50,0.45,0.38,0.30,0.25] },
+  },
+  coinlong: {
+    id:'coinlong', short:'幣本位 · 多', icon:'up',
+    title:'BINANCE COIN-MARGIN PYRAMID CALCULATOR', sub:'幣安 幣本位合約（反向）· 多單浮盈滾倉試算',
+    mkt:'幣', dir:'long', inverse:true, move:'漲幅%', cum:'累計漲幅',
+    defaults:{ leverage:'25', feeRate:'0.05', numSteps:'8', maintRate:'0.5',
+      initPrice:'60000', initMargin:'0.05',
+      stepPcts:[4,5,5,7,10,20,35,50], ratios:[0.66,0.60,0.56,0.50,0.45,0.38,0.30,0.25] },
+  },
+  ushort: {
+    id:'ushort', short:'U 本位 · 空', icon:'down',
+    title:'BINANCE U-MARGIN SHORT PYRAMID CALCULATOR', sub:'幣安 U 本位合約 · 空單浮盈滾倉試算',
+    mkt:'U', dir:'short', inverse:false, move:'跌幅%', cum:'累計跌幅',
+    defaults:{ leverage:'25', feeRate:'0.05', numSteps:'8', maintRate:'0.5',
+      initPrice:'0.0909', initMargin:'123.6',
+      stepPcts:[4,5,5,7,10,20,35,50], ratios:[0.66,0.60,0.56,0.50,0.45,0.38,0.30,0.25] },
+  },
+};
+
+// ── 欄位定義（label / tt / formula 可為字串或 (mode)=>字串）──────
+const ALL_COLS = [
+  { key:'label', label:'階段', editable:false,
+    tt:'每一列代表一個開倉或加倉階段。\n初始為第一筆建倉，之後每次依價格變化與比例加倉。' },
+  { key:'price', label:'價格', editable:true,
+    tt: m => m.dir==='short'
+      ? '該階段的開倉 / 加倉價格。\n空單滾倉時價格逐級下跌，僅初始列可手動輸入，後續由「上一級價格 × (1 − 跌幅%)」自動計算。'
+      : '該階段的開倉 / 加倉價格。\n僅初始列可手動輸入，後續列由「上一級價格 × (1 + 漲幅%)」自動計算。',
+    formula: m => m.dir==='short' ? '加倉價 = 上一級價格 × (1 − 跌幅%)' : '加倉價 = 上一級價格 × (1 + 漲幅%)' },
+  { key:'stepPct', label: m => m.move, editable:true,
+    tt: m => m.dir==='short'
+      ? '相對上一個加倉點的「下跌」百分比。\n每行可單獨設定，修改後自動重新計算後續價格。'
+      : '相對上一個加倉點的「漲幅」百分比。\n每行可單獨設定，修改後自動重新計算後續價格。' },
+  { key:'ratio', label:'加倉比例', editable:true,
+    tt:'每次加倉投入的保證金，佔「當層累計保證金」的比例。\n比例越小，加倉越保守，均價變動的幅度越小。\n可對每行單獨調整。',
+    formula:'加倉保證金 = 上層累計保證金 × 此比例' },
+  { key:'addMargin', label: m => `加倉保證金 (${m.mkt})`, editable:false,
+    tt: m => `本次加倉實際投入的保證金金額（${m.mkt}）。`,
+    formula: m => `= 上層${m.mkt}本位保證金 × 加倉比例` },
+  { key:'totalMargin', label: m => `${m.mkt}本位保證金`, editable:true,
+    tt: m => `截至本階段，累計投入的總保證金（${m.mkt}）。\n初始列可手動輸入起始保證金，後續自動累加。`,
+    formula:'= 前層保證金 + 本次加倉保證金' },
+  { key:'posValue', label:'倉位價值', editable:false,
+    tt: m => m.inverse
+      ? '本階段倉位的名目總價值（USD）。\n幣本位為反向合約：名目以 USD 計，但保證金與盈虧以「幣」結算。'
+      : '本階段倉位的名目總價值（U）。\n等於總持倉數量 × 當前價格，也等於累計保證金 × 槓桿。',
+    formula: m => m.inverse ? '= 幣本位保證金 × 當前價格 × 槓桿' : '= U本位保證金 × 槓桿倍數' },
+  { key:'avgCost', label:'均價', editable:false,
+    tt: m => m.dir==='short'
+      ? '加倉後的平均做空成本（加權均價）。\n若當前價格「低於」均價，整體持倉處於獲利狀態。'
+      : '加倉後的平均開倉成本（加權均價）。\n若當前價格「高於」均價，整體持倉處於獲利狀態。',
+    formula: m => m.inverse ? '= 總名目價值(USD) ÷ 總持倉數量' : '= 總持倉成本 ÷ 總持倉數量' },
+  { key:'totalQty', label:'總持倉數量', editable:false,
+    tt: m => m.inverse
+      ? '截至本階段的幣本位持倉數量（幣）。\n= 各層名目USD ÷ 各層價格 累加，亦等於 累計保證金 × 槓桿。'
+      : '截至本階段持有的幣總數量。\n每次加倉都會用當時的價格換算新增數量並累加。',
+    formula: m => m.inverse ? '= Σ (名目USD ÷ 價格) = 保證金 × 槓桿' : '= 倉位價值 ÷ 當前價格（累計）' },
+  { key:'grossProfit', label: m => `毛利 (${m.mkt})`, editable:false,
+    tt: m => m.dir==='short'
+      ? '若在本階段平倉，扣除手續費前的帳面獲利。\n空單在價格低於均價時獲利。'
+      : '若在本階段價格平倉，扣除手續費前的帳面獲利。',
+    formula: m => m.inverse ? '= (現價 − 均價) × 總持倉數量 ÷ 現價'
+                 : (m.dir==='short' ? '= (均價 − 當前價) × 總持倉數量' : '= (當前價 − 均價) × 總持倉數量') },
+  { key:'totalFee', label: m => `手續費 (${m.mkt})`, editable:false,
+    tt: m => m.inverse
+      ? '所有開倉手續費 + 本階段平倉手續費，以「幣」結算。\n幣安以名目價值計算，開平各收一次。'
+      : '所有開倉手續費累計 + 本階段平倉手續費。\n幣安以倉位名目價值計算，開平各收一次。',
+    formula: m => m.inverse ? '= Σ開倉費 + (平倉名目USD ÷ 現價) × 費率' : '= Σ開倉費 + 平倉時倉位價值 × 費率' },
+  { key:'netProfit', label: m => `淨獲利 (${m.mkt})`, editable:false,
+    tt:'若在本階段價格平倉，實際到手的淨獲利。',
+    formula:'= 毛利 − 總手續費' },
+  { key:'roi', label:'報酬率', editable:false,
+    tt:'以「累計投入保證金」為基礎計算的報酬率。\n反映實際資金效率，槓桿越高報酬率倍數越大。',
+    formula: m => `= 淨獲利 ÷ ${m.mkt}本位保證金 × 100%` },
+  { key:'totalPct', label: m => m.cum, editable:false,
+    tt: m => m.dir==='short'
+      ? '從初始開倉價到本階段價格的累計「跌幅」百分比。'
+      : '從初始開倉價到本階段價格的累計「漲幅」百分比。',
+    formula: m => m.dir==='short' ? '= (初始價 − 本階段價) ÷ 初始價 × 100%' : '= (本階段價 − 初始價) ÷ 初始價 × 100%' },
+  { key:'liqPrice', label:'爆倉價', editable:false,
+    tt: m => m.dir==='short'
+      ? '全倉模式簡化估算：空單爆倉價在均價「上方」，價格上漲觸發爆倉。\n爆倉價越高代表越安全。'
+      : '全倉模式簡化估算：價格跌至此價觸發爆倉。\n爆倉價越低代表越安全，< 0 表示理論上不會爆倉。',
+    formula: m => m.inverse
+      ? '= 名目USD × (1 + 維持率) ÷ (初始保證金 + 持倉數量)'
+      : (m.dir==='short' ? '= 均價 + (帳戶餘額 − 倉位價值×維持率) ÷ 數量'
+                         : '= 均價 − (帳戶餘額 − 倉位價值×維持率) ÷ 數量') },
+];
+
+function resolve(x, m) { return typeof x === 'function' ? x(m) : (x == null ? '' : x); }
+function getCol(key) { return ALL_COLS.find(c => c.key === key); }
+
+// ── 每個模式各自保存一份設定（切換分頁不會互相干擾）──────────────
+function freshState(m) {
+  const d = m.defaults;
+  return {
+    leverage:d.leverage, feeRate:d.feeRate, numSteps:d.numSteps, maintRate:d.maintRate,
+    initPrice:d.initPrice, initMargin:d.initMargin,
+    stepPcts:[...d.stepPcts], ratios:[...d.ratios],
+    colOrder: ALL_COLS.map(c => c.key),
+  };
+}
+const SS = {};
+Object.keys(MODES).forEach(id => SS[id] = freshState(MODES[id]));
+let currentMode = 'ulong';
+function cur() { return MODES[currentMode]; }
+function st()  { return SS[currentMode]; }
+
+// 載入設定 / 切換期間，calc 不從舊 DOM 覆寫陣列
+let _applying = false;
+let _pendingInitPrice = null, _pendingInitMargin = null;
+let _dragSrcIdx = null;
+let lastRows = [];
+
+function gv(id) { const el = document.getElementById(id); return el ? el.value : ''; }
+function sv(id, v) { const el = document.getElementById(id); if (el) el.value = v; }
+function getSteps() { return parseInt(gv('numSteps')) || 8; }
+
+// ── 把目前畫面（config + 表格輸入）讀回目前模式的 state ──────────
+function syncFromDOM() {
+  const s = st(), n = getSteps();
+  s.leverage = gv('leverage'); s.feeRate = gv('feeRate');
+  s.maintRate = gv('maintRate'); s.numSteps = gv('numSteps');
+  const p0 = document.getElementById('cell_price_0');  if (p0) s.initPrice  = p0.value;
+  const m0 = document.getElementById('cell_margin_0'); if (m0) s.initMargin = m0.value;
+  for (let i = 0; i < n; i++) {
+    const el = document.getElementById('cell_pct_' + (i + 1));
+    if (el) { const v = parseFloat(el.value); if (!isNaN(v)) s.stepPcts[i] = v; }
+  }
+  for (let i = 0; i < n; i++) {
+    const el = document.getElementById('cell_ratio_' + (i + 1));
+    if (el) { const v = parseFloat(el.value); if (!isNaN(v)) s.ratios[i] = v; }
+  }
+}
+
+// ── 核心：依模式計算每一列 ─────────────────────────────────────
+function computeRows(m, p) {
+  const { initPrice, initMargin, leverage:L, feeRate, maintRate, n, stepPcts, ratios } = p;
+  const rows = [];
+
+  if (m.inverse) {
+    // 幣本位（反向合約）多單：保證金/盈虧以「幣」計，名目以 USD 計
+    let price = initPrice;
+    let totalMargin = initMargin;            // 幣
+    let coinSize    = initMargin * L;        // 幣本位持倉數量 = Σ 名目USD ÷ 價格
+    let notional    = initMargin * price * L;// 名目價值 USD
+    let avgCost     = notional / coinSize;   // = price
+    let openFee     = coinSize * feeRate;    // 幣
+
+    const initLiq = notional * (1 + maintRate) / (initMargin + coinSize);
+    rows.push({ label:'初始', price, stepPct:null, ratio:null, addMargin:null,
+      totalMargin, posValue:notional, avgCost, totalQty:coinSize, totalPct:0,
+      grossProfit:null, totalFee:null, netProfit:null, roi:null, liqPrice:initLiq });
+
+    for (let i = 0; i < n; i++) {
+      const newPrice  = price * (1 + (stepPcts[i] || 5) / 100);
+      const ratio     = ratios[i] || 0.25;
+      const addMargin = totalMargin * ratio;          // 幣
+      const addCoin   = addMargin * L;                // 幣
+      const addNot    = addMargin * newPrice * L;     // USD
+      totalMargin += addMargin; coinSize += addCoin; notional += addNot;
+      openFee += addCoin * feeRate;
+      avgCost  = notional / coinSize;
+      price    = newPrice;
+      const totalPct    = (price - initPrice) / initPrice * 100;
+      const grossProfit = coinSize - notional / price;        // 幣
+      const closeFee    = (notional / price) * feeRate;       // 幣
+      const totalFee    = openFee + closeFee;
+      const netProfit   = grossProfit - totalFee;
+      const liqPrice    = notional * (1 + maintRate) / (initMargin + coinSize);
+      rows.push({ label:`第${i+1}次加倉`, price, stepPct:stepPcts[i], ratio, addMargin,
+        totalMargin, posValue:notional, avgCost, totalQty:coinSize, totalPct,
+        grossProfit, totalFee, netProfit, roi: netProfit / totalMargin * 100, liqPrice });
+    }
+    return rows;
+  }
+
+  // U 本位（線性合約），多單與空單共用，方向用 sign 切換
+  const short = m.dir === 'short';
+  let price = initPrice, totalMargin = initMargin;
+  let posValue = initMargin * L;
+  let totalQty = posValue / price, avgCost = price;
+  let openFee  = posValue * feeRate;
+
+  const initLiq = short
+    ? avgCost + (initMargin - posValue * maintRate) / totalQty
+    : avgCost - (initMargin - posValue * maintRate) / totalQty;
+  rows.push({ label:'初始', price, stepPct:null, ratio:null, addMargin:null,
+    totalMargin, posValue, avgCost, totalQty, totalPct:0,
+    grossProfit:null, totalFee:null, netProfit:null, roi:null, liqPrice:initLiq });
+
+  for (let i = 0; i < n; i++) {
+    const move      = (stepPcts[i] || 5) / 100;
+    const newPrice  = short ? price * (1 - move) : price * (1 + move);
+    const ratio     = ratios[i] || 0.25;
+    const addMargin = totalMargin * ratio;
+    const addPos    = addMargin * L;
+    const addQty    = addPos / newPrice;
+    totalQty += addQty; totalMargin += addMargin; posValue += addPos;
+    openFee  += addPos * feeRate;
+    avgCost   = (avgCost * (totalQty - addQty) + newPrice * addQty) / totalQty;
+    price     = newPrice;
+    const totalPct    = short ? (initPrice - price) / initPrice * 100 : (price - initPrice) / initPrice * 100;
+    const closeFee    = price * totalQty * feeRate;
+    const totalFee    = openFee + closeFee;
+    const grossProfit = short ? (avgCost - price) * totalQty : (price - avgCost) * totalQty;
+    const netProfit   = grossProfit - totalFee;
+    const liqPrice    = short
+      ? avgCost + (initMargin - posValue * maintRate) / totalQty
+      : avgCost - (initMargin - posValue * maintRate) / totalQty;
+    rows.push({ label:`第${i+1}次加倉`, price, stepPct:stepPcts[i], ratio, addMargin,
+      totalMargin, posValue, avgCost, totalQty, totalPct,
+      grossProfit, totalFee, netProfit, roi: netProfit / totalMargin * 100, liqPrice });
+  }
+  return rows;
+}
+
+function calc() {
+  if (!_applying) syncFromDOM();
+  const s = st(), m = cur(), n = getSteps();
+  // 依加倉次數調整陣列長度
+  while (s.stepPcts.length < n) s.stepPcts.push(s.stepPcts[s.stepPcts.length - 1] || 5);
+  while (s.ratios.length   < n) s.ratios.push(s.ratios[s.ratios.length - 1] || 0.25);
+  s.stepPcts = s.stepPcts.slice(0, n);
+  s.ratios   = s.ratios.slice(0, n);
+
+  const p = {
+    initPrice:  parseFloat(s.initPrice)  || parseFloat(m.defaults.initPrice),
+    initMargin: parseFloat(s.initMargin) || parseFloat(m.defaults.initMargin),
+    leverage:   parseFloat(s.leverage)   || 25,
+    feeRate:   (parseFloat(s.feeRate)    || 0.05) / 100,
+    maintRate: (parseFloat(s.maintRate)  || 0.5)  / 100,
+    n, stepPcts:s.stepPcts, ratios:s.ratios,
+  };
+
+  const rows = computeRows(m, p);
+  renderSummary(rows, m);
+  renderHeader(m);
+  renderBody(rows, m);
+  initDrag();
+  initDragDelegation();
+  initTooltip();
+}
+
+// ── 數字格式 ──────────────────────────────────────────────────
+function fp(v) {               // 價格類：依大小自動取小數
+  const a = Math.abs(v);
+  if (a >= 1000) return v.toFixed(2);
+  if (a >= 1)    return v.toFixed(4);
+  return v.toFixed(7);
+}
+function fMk(v, m, uDec) {      // 保證金計價單位：幣→6 位，U→指定位數
+  return m.inverse ? v.toFixed(6) : v.toFixed(uDec);
+}
+function fQty(v, m) { return m.inverse ? v.toFixed(4) : v.toFixed(2); }
+
+function renderSummary(rows, m) {
+  const last = rows[rows.length - 1];
+  const u = m.mkt;
+  const fM = v => m.inverse ? v.toFixed(6) : v.toFixed(2);
+  const posUnit = m.inverse ? ' USD' : ' U';
+  document.getElementById('summaryCards').innerHTML = `
+    <div class="stat"><div class="stat-label">加倉次數</div><div class="stat-value">${rows.length - 1} 次</div></div>
+    <div class="stat"><div class="stat-label">最終均價</div><div class="stat-value">${fp(last.avgCost)}</div></div>
+    <div class="stat"><div class="stat-label">累計投入保證金</div><div class="stat-value">${fM(last.totalMargin)} ${u}</div></div>
+    <div class="stat"><div class="stat-label">最終倉位價值</div><div class="stat-value">${last.posValue.toFixed(0)}${posUnit}</div></div>
+    <div class="stat"><div class="stat-label">最終淨獲利</div><div class="stat-value up">+${fM(last.netProfit)} ${u}</div></div>
+    <div class="stat"><div class="stat-label">最終報酬率</div><div class="stat-value up">+${last.roi.toFixed(2)}%</div></div>`;
+}
+
+function renderHeader(m) {
+  const tr = document.getElementById('headerRow');
+  tr.innerHTML = '';
+  st().colOrder.forEach((key, idx) => {
+    const c  = getCol(key);
+    const th = document.createElement('th');
+    th.dataset.key = key;
+    th.dataset.idx = idx;
+    const label = resolve(c.label, m);
+    if (c.editable) th.classList.add('editable-col');
+    th.innerHTML = `<div class="th-wrap"><span>${label}${c.editable ? icon('edit', 11) : ''}</span></div>`;
+    th.dataset.ttTitle   = label;
+    th.dataset.ttBody    = resolve(c.tt, m).replace(/\n/g, '<br>');
+    th.dataset.ttFormula = resolve(c.formula, m);
+    tr.appendChild(th);
+  });
+}
+
+function cellHTML(key, r, rowIdx, m) {
+  const isFirst = rowIdx === 0;
+  const dash = '—';
+  switch (key) {
+    case 'label':
+      return `<td class="col-label">${r.label}</td>`;
+    case 'price':
+      return isFirst
+        ? `<td><input id="cell_price_0" class="cell-input" type="text" inputmode="decimal" value="${fp(r.price)}" onchange="calc()"></td>`
+        : `<td class="col-price">${fp(r.price)}</td>`;
+    case 'stepPct':
+      return isFirst
+        ? `<td class="col-pct">${dash}</td>`
+        : `<td><input id="cell_pct_${rowIdx}" class="cell-input" type="text" inputmode="decimal" value="${r.stepPct}" onchange="calc()" style="min-width:52px;"></td>`;
+    case 'ratio':
+      return isFirst
+        ? `<td class="col-label">${dash}</td>`
+        : `<td><input id="cell_ratio_${rowIdx}" class="cell-input" type="text" inputmode="decimal" value="${r.ratio}" onchange="calc()"></td>`;
+    case 'addMargin':
+      return `<td class="col-addmargin">${isFirst ? dash : fMk(r.addMargin, m, 4)}</td>`;
+    case 'totalMargin':
+      return isFirst
+        ? `<td><input id="cell_margin_0" class="cell-input" type="text" inputmode="decimal" value="${fMk(r.totalMargin, m, 2)}" onchange="calc()"></td>`
+        : `<td class="col-totalmargin">${fMk(r.totalMargin, m, 4)}</td>`;
+    case 'posValue':
+      return `<td class="col-posval">${r.posValue.toFixed(2)}</td>`;
+    case 'avgCost':
+      return `<td class="col-avgcost">${fp(r.avgCost)}</td>`;
+    case 'totalQty':
+      return `<td class="col-qty">${fQty(r.totalQty, m)}</td>`;
+    case 'grossProfit':
+      if (isFirst) return `<td class="col-gross">${dash}</td>`;
+      return `<td class="col-gross">${(r.grossProfit >= 0 ? '+' : '') + fMk(r.grossProfit, m, 2)}</td>`;
+    case 'totalFee':
+      return `<td class="col-fee">${isFirst ? dash : '-' + fMk(r.totalFee, m, 4)}</td>`;
+    case 'netProfit': {
+      if (isFirst) return `<td class="col-net">${dash}</td>`;
+      const cls = r.netProfit >= 0 ? 'pos' : 'neg';
+      return `<td class="col-net ${cls}">${(r.netProfit >= 0 ? '+' : '') + fMk(r.netProfit, m, 2)}</td>`;
+    }
+    case 'roi': {
+      if (isFirst) return `<td class="col-roi">${dash}</td>`;
+      const cls = r.roi >= 0 ? 'pos' : 'neg';
+      return `<td class="col-roi ${cls}">${(r.roi >= 0 ? '+' : '') + r.roi.toFixed(2) + '%'}</td>`;
+    }
+    case 'totalPct':
+      return `<td class="col-totalpct">${isFirst ? '0%' : '+' + r.totalPct.toFixed(2) + '%'}</td>`;
+    case 'liqPrice': {
+      const liq = r.liqPrice;
+      const safe = liq <= 0;
+      return `<td class="${safe ? 'col-liq-safe' : 'col-liq'}">${safe ? '< 0 (安全)' : fp(liq)}</td>`;
+    }
+    default:
+      return `<td>${dash}</td>`;
+  }
+}
+
+function renderBody(rows, m) {
+  lastRows = rows;
+  let html = '';
+  rows.forEach((r, i) => {
+    html += '<tr>' + st().colOrder.map(key => cellHTML(key, r, i, m)).join('') + '</tr>';
+  });
+  document.getElementById('tblBody').innerHTML = html;
+
+  if (_pendingInitPrice !== null) {
+    const p0 = document.getElementById('cell_price_0');
+    if (p0) p0.value = _pendingInitPrice;
+  }
+  if (_pendingInitMargin !== null) {
+    const m0 = document.getElementById('cell_margin_0');
+    if (m0) m0.value = _pendingInitMargin;
+  }
+}
+
+// ── Tooltip ───────────────────────────────────────────────────
+function initTooltip() {
+  const thead = document.getElementById('tblHead');
+  if (thead._ttBound) return;
+  thead._ttBound = true;
+  const tt = document.getElementById('global-tooltip');
+  const ttTitle = document.getElementById('tt-title');
+  const ttBody = document.getElementById('tt-body');
+  const ttFormula = document.getElementById('tt-formula');
+
+  thead.addEventListener('mouseover', e => {
+    const th = e.target.closest('th'); if (!th) return;
+    ttTitle.textContent = th.dataset.ttTitle || '';
+    ttBody.innerHTML    = th.dataset.ttBody  || '';
+    const f = th.dataset.ttFormula;
+    if (f) { ttFormula.textContent = f; ttFormula.style.display = 'block'; }
+    else   { ttFormula.style.display = 'none'; }
+    tt.style.display = 'block';
+  });
+  thead.addEventListener('mousemove', e => {
+    const th = e.target.closest('th');
+    if (!th) { tt.style.display = 'none'; return; }
+    const pad = 14, tw = 230, h = tt.offsetHeight;
+    let x = e.clientX + pad, y = e.clientY + pad;
+    if (x + tw > window.innerWidth)  x = e.clientX - tw - pad;
+    if (y + h  > window.innerHeight) y = e.clientY - h - pad;
+    tt.style.left = x + 'px';
+    tt.style.top  = y + 'px';
+  });
+  thead.addEventListener('mouseleave', () => { tt.style.display = 'none'; });
+}
+
+// ── 拖曳排序 ──────────────────────────────────────────────────
+function initDrag() {
+  document.querySelectorAll('#headerRow th').forEach(th => { th.draggable = true; });
+}
+function initDragDelegation() {
+  const thead = document.getElementById('tblHead');
+  if (thead._dragBound) return;
+  thead._dragBound = true;
+
+  thead.addEventListener('dragstart', e => {
+    const th = e.target.closest('th'); if (!th) return;
+    _dragSrcIdx = parseInt(th.dataset.idx);
+    th.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', _dragSrcIdx);
+  });
+  thead.addEventListener('dragend', () => {
+    document.querySelectorAll('#headerRow th').forEach(t => t.classList.remove('dragging', 'drag-over'));
+    _dragSrcIdx = null;
+  });
+  thead.addEventListener('dragover', e => {
+    e.preventDefault();
+    const th = e.target.closest('th'); if (!th) return;
+    document.querySelectorAll('#headerRow th').forEach(t => t.classList.remove('drag-over'));
+    th.classList.add('drag-over');
+  });
+  thead.addEventListener('dragleave', e => {
+    const th = e.target.closest('th'); if (th) th.classList.remove('drag-over');
+  });
+  thead.addEventListener('drop', e => {
+    e.preventDefault();
+    const th = e.target.closest('th'); if (!th) return;
+    const targetIdx = parseInt(th.dataset.idx);
+    if (_dragSrcIdx === null || _dragSrcIdx === targetIdx) return;
+    const order = [...st().colOrder];
+    const [moved] = order.splice(_dragSrcIdx, 1);
+    order.splice(targetIdx, 0, moved);
+    st().colOrder = order;
+    _dragSrcIdx = null;
+    renderHeader(cur());
+    renderBody(lastRows, cur());
+    initDrag();
+    initTooltip();
+  });
+}
+
+// ── 模式切換 ──────────────────────────────────────────────────
+function buildSwitcher() {
+  document.getElementById('switcher').innerHTML = Object.values(MODES).map(m =>
+    `<button data-id="${m.id}" onclick="switchMode('${m.id}')">${icon(m.icon, 15)}<span>${m.short}</span></button>`
+  ).join('');
+}
+function buildActions() {
+  document.getElementById('actions').innerHTML =
+    `<button class="btn" onclick="calc()">${icon('play', 15)} 重新計算</button>
+     <button class="btn btn-save" onclick="saveState()">${icon('save', 15)} 儲存設定</button>
+     <button class="btn btn-load" onclick="loadState()">${icon('load', 15)} 載入設定</button>
+     <button class="btn btn-clear" onclick="clearState()">${icon('clear', 15)} 清除儲存</button>
+     <span id="save-msg" style="font-family:var(--mono);font-size:12px;color:var(--accent);align-self:center;opacity:0;transition:opacity .4s;"></span>`;
+}
+function updateChrome(m) {
+  document.getElementById('hTitle').textContent = m.title;
+  document.getElementById('hSub').textContent = m.sub;
+  document.querySelectorAll('#switcher button').forEach(b => {
+    const on = b.dataset.id === currentMode;
+    b.classList.toggle('active', on);
+    b.classList.toggle('short', on && m.dir === 'short');
+  });
+}
+function loadModeIntoDOM() {
+  const s = st();
+  sv('leverage', s.leverage); sv('feeRate', s.feeRate);
+  sv('numSteps', s.numSteps); sv('maintRate', s.maintRate);
+  _pendingInitPrice  = s.initPrice;
+  _pendingInitMargin = s.initMargin;
+  updateChrome(cur());
+  _applying = true;
+  calc();
+  _applying = false;
+  _pendingInitPrice = null;
+  _pendingInitMargin = null;
+}
+function switchMode(id) {
+  if (id === currentMode) return;
+  syncFromDOM();          // 先保存目前模式的編輯
+  currentMode = id;
+  loadModeIntoDOM();
+}
+
+// ── 儲存 / 載入（每個模式各一份）──────────────────────────────
+function stateKey(id) { return 'pyramid_' + id; }
+function collectState() {
+  syncFromDOM();
+  const s = st();
+  return { version:2, mode:currentMode,
+    leverage:s.leverage, feeRate:s.feeRate, maintRate:s.maintRate, numSteps:s.numSteps,
+    initPrice:s.initPrice, initMargin:s.initMargin,
+    stepPcts:[...s.stepPcts], ratios:[...s.ratios], colOrder:[...s.colOrder] };
+}
+function saveState() {
+  localStorage.setItem(stateKey(currentMode), JSON.stringify(collectState()));
+  showMsg('已儲存 ' + new Date().toLocaleTimeString('zh-Hant'));
+}
+function applySavedToSS(id, s) {
+  const ss = SS[id];
+  if (s.leverage   != null) ss.leverage   = String(s.leverage);
+  if (s.feeRate    != null) ss.feeRate    = String(s.feeRate);
+  if (s.maintRate  != null) ss.maintRate  = String(s.maintRate);
+  if (s.numSteps   != null) ss.numSteps   = String(s.numSteps);
+  if (s.initPrice  != null) ss.initPrice  = String(s.initPrice);
+  if (s.initMargin != null) ss.initMargin = String(s.initMargin);
+  const n = parseInt(ss.numSteps) || 8;
+  ss.stepPcts = (s.stepPcts || []).map(v => parseFloat(v) || 5);
+  ss.ratios   = (s.ratios   || []).map(v => parseFloat(v) || 0.25);
+  while (ss.stepPcts.length < n) ss.stepPcts.push(5);
+  while (ss.ratios.length   < n) ss.ratios.push(0.25);
+  if (s.colOrder && s.colOrder.length) ss.colOrder = s.colOrder.filter(k => getCol(k));
+  ALL_COLS.forEach(c => { if (!ss.colOrder.includes(c.key)) ss.colOrder.push(c.key); });
+}
+function loadState() {
+  const raw = localStorage.getItem(stateKey(currentMode));
+  if (!raw) { alert('這個模式還沒有儲存的設定'); return; }
+  applySavedToSS(currentMode, JSON.parse(raw));
+  loadModeIntoDOM();
+  showMsg('已載入設定');
+}
+function clearState() {
+  if (!confirm('確定要清除這個模式儲存的設定？')) return;
+  localStorage.removeItem(stateKey(currentMode));
+  showMsg('已清除');
+}
+function showMsg(txt) {
+  const el = document.getElementById('save-msg');
+  if (!el) return;
+  el.textContent = txt;
+  el.style.opacity = '1';
+  setTimeout(() => { el.style.opacity = '0'; }, 2500);
+}
+
+// ── 啟動 ──────────────────────────────────────────────────────
+window.addEventListener('load', () => {
+  // 舊版（單一表格 v1）資料 → 沿用到 U 本位多單
+  if (!localStorage.getItem(stateKey('ulong')) && localStorage.getItem('pyramid_v1')) {
+    try { applySavedToSS('ulong', JSON.parse(localStorage.getItem('pyramid_v1'))); } catch (e) {}
+  }
+  // 預先把各模式的儲存資料載進記憶體
+  Object.keys(MODES).forEach(id => {
+    const raw = localStorage.getItem(stateKey(id));
+    if (raw) { try { applySavedToSS(id, JSON.parse(raw)); } catch (e) {} }
+  });
+  buildSwitcher();
+  buildActions();
+  loadModeIntoDOM();
+});
+</script>
+</body>
+</html>
